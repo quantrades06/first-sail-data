@@ -1,0 +1,35 @@
+name: First Sail data robot
+
+on:
+  schedule:
+    # Two starts each weekday (UTC). One lands at ~2-3 pm ET whatever the season;
+    # the script then waits for 3:43 pm and 4:20 pm ET. The second start is a backup.
+    - cron: "5 19 * * 1-5"
+    - cron: "5 20 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "test = run both snapshots now (saves data/test_*.json); auto = normal schedule"
+        default: "test"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: robot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - run: python robot.py "${{ github.event.inputs.mode || 'auto' }}"
+        env:
+          ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
+          ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
