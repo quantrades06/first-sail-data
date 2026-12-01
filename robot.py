@@ -2,8 +2,8 @@
 First Sail Capital - data robot (runs free on GitHub Actions).
 
 What it does, every market day:
-  * ~3:43 pm ET  "preclose" snapshot: live SPY/UPRO/TMF/DBMF prices (Alpaca IEX, real time),
-                 SPY consolidated volume so far (Alpaca SIP minute bars, ~15 min delayed),
+  * ~3:43 pm ET  "preclose" snapshot: live SPY/UPRO/TMF/DBMF prices (Alpaca: SIP if paid plan, else IEX),
+                 SPY consolidated volume so far (SIP minute bars; ~15 min delayed on the free plan),
                  previous closes, VIX.  -> data/latest_preclose.json
   * ~4:20 pm ET  "close" snapshot: today's final daily bars for all Fund A / lab symbols
                  (Alpaca SIP + Yahoo cross-check), VIX / VIX3M.  -> data/latest_close.json
@@ -115,6 +115,26 @@ def minute_bars(symbol, start, end):
     return bars
 
 
+def sip_realtime():
+    """True if the Alpaca plan allows real-time SIP (paid plan). Checked once per run."""
+    global _SIP
+    if _SIP is None:
+        try:
+            r = requests.get(f"{DATA}/stocks/trades/latest", params={"symbols": "SPY", "feed": "sip"}, headers=AH, timeout=25)
+            _SIP = r.status_code == 200
+        except Exception:
+            _SIP = False
+    return _SIP
+
+
+_SIP = None
+
+
+def data_end(t):
+    """Latest time we may ask SIP data for: now on the paid plan, 16 min ago on the free plan."""
+    return t - dt.timedelta(minutes=1 if sip_realtime() else 16)
+
+
 def vix_now(errors):
     """Current VIX: Cboe delayed quote first, Yahoo as backup."""
     try:
@@ -139,9 +159,16 @@ def yahoo_daily(symbols, day, errors):
             r = get(f"https://query1.finance.yahoo.com/v8/finance/chart/{s.replace('^', '%5E')}",
                     {"range": "5d", "interval": "1d"}, UA).json()["chart"]["result"][0]
             q = r["indicators"]["quote"][0]
-            for k, ts in enumerate(r["timestamp"]):
+            for k, ts in enumerate(r.get("timestamp") or []):
                 if dt.datetime.fromtimestamp(ts, ET).date() == day and q["close"][k] is not None:
                     out[s] = {"o": q["open"][k], "h": q["high"][k], "l": q["low"][k], "c": q["close"][k], "v": q["volume"][k]}
+            m = r.get("meta", {})
+            if s not in out and m.get("regularMarketTime") and \
+                    dt.datetime.fromtimestamp(m["regularMarketTime"], ET).date() == day:
+                out[s] = {"o": None, "h": m.get("regularMarketDayHigh"), "l": m.get("regularMarketDayLow"),
+                          "c": m.get("regularMarketPrice"), "v": m.get("regularMarketVolume"), "from": "meta"}
+            if s not in out:
+                errors.append(f"Yahoo {s}: no bar for {day}")
         except Exception as e:
             errors.append(f"Yahoo {s}: {e}")
     return out
@@ -161,16 +188,18 @@ def cboe_csv(name, day, errors):
 
 
 # ---------------------------------------------------------------- snapshots
-def preclose(day, o):
+def preclose(day, o, c):
     t = now()
     out = {"kind": "preclose", "date": day.isoformat(), "made_at_et": iso(t), "errors": []}
     try:
-        lt = get(f"{DATA}/stocks/trades/latest", {"symbols": ",".join(LIVE), "feed": "iex"}, AH).json()["trades"]
-        out["last_trade_iex"] = {s: {"price": v["p"], "time_et": iso(to_et(v["t"]))} for s, v in lt.items()}
+        feed = "sip" if sip_realtime() else "iex"
+        out["plan"] = "paid (real-time SIP)" if feed == "sip" else "free (IEX price, SIP volume ~15 min delayed)"
+        lt = get(f"{DATA}/stocks/trades/latest", {"symbols": ",".join(LIVE), "feed": feed}, AH).json()["trades"]
+        out["last_trade"] = {s: {"price": v["p"], "time_et": iso(to_et(v["t"])), "feed": feed} for s, v in lt.items()}
     except Exception as e:
         out["errors"].append(f"latest trades: {e}")
     try:
-        bars = minute_bars("SPY", o, min(t - dt.timedelta(minutes=16), o + dt.timedelta(hours=7)))
+        bars = minute_bars("SPY", o, min(data_end(t), c - dt.timedelta(minutes=1)))
         if bars:
             through = to_et(bars[-1]["t"]) + dt.timedelta(minutes=1)
             out["spy_so_far_sip"] = {"volume": int(sum(b["v"] for b in bars)), "through_et": through.strftime("%H:%M"),
@@ -185,7 +214,7 @@ def preclose(day, o):
         out["errors"].append(f"previous closes: {e}")
     out["vix"] = vix_now(out["errors"])
     try:
-        out["spy_change_pct_live"] = round(100 * (out["last_trade_iex"]["SPY"]["price"] / out["prev_close_sip"]["SPY"]["close"] - 1), 3)
+        out["spy_change_pct_live"] = round(100 * (out["last_trade"]["SPY"]["price"] / out["prev_close_sip"]["SPY"]["close"] - 1), 3)
     except Exception:
         pass
     return out
@@ -195,7 +224,8 @@ def close_snapshot(day):
     t = now()
     out = {"kind": "close", "date": day.isoformat(), "made_at_et": iso(t), "errors": []}
     try:
-        d = daily_bars(CLOSE_SYMS, day.isoformat(), day.isoformat())
+        end = min(data_end(now()), dt.datetime.combine(day, dt.time(23, 59), ET))  # free plan: no SIP from the last 15 min
+        d = daily_bars(CLOSE_SYMS, day.isoformat(), iso(end))
         out["alpaca_sip_daily"] = {s: {k: b[-1][k] for k in ("o", "h", "l", "c", "v")}
                                    for s, b in d.items() if b and b[-1]["t"][:10] == day.isoformat()}
     except Exception as e:
@@ -256,10 +286,10 @@ def main():
 
     if mode == "test":
         if cal and cal[0] <= now():
-            publish(preclose(today, cal[0]), prefix="test")
+            publish(preclose(today, cal[0], cal[1]), prefix="test")
         else:
-            d, (o, _) = last_session(today)
-            publish(preclose(d, o), prefix="test")
+            d, (o, c) = last_session(today)
+            publish(preclose(d, o, c), prefix="test")
         if cal and now() >= cal[1] + dt.timedelta(minutes=20):
             publish(close_snapshot(today), prefix="test")
         else:
@@ -273,7 +303,7 @@ def main():
     full_day = c.hour == 16
     if full_day and not already_done("preclose", today) and now() < c - dt.timedelta(minutes=9):
         wait_until(c - dt.timedelta(minutes=17))  # 3:43 pm on a normal day
-        publish(preclose(today, o))
+        publish(preclose(today, o, c))
     if not already_done("close", today):
         if now() > c + dt.timedelta(hours=3):
             print("Too late for today's close snapshot.")
