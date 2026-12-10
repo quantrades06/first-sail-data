@@ -1,0 +1,88 @@
+{
+ "kind": "preclose",
+ "date": "2026-12-10",
+ "made_at_et": "2026-12-10T15:43:00-05:00",
+ "errors": [
+  "Cboe VIX quote: https://cdn.cboe.com/api/global/delayed_quotes/quotes/_VIX.json failed: HTTP 403: <!DOCTYPE html>\n<!--[if lt IE 7]> <html class=\"no-js ie6 oldie\" lang=\"en-US\"> <![endif]-->\n<!--[if IE 7]>    <html class=\"no-js ie7 oldie\" lang=\"en-US\"> <![endif]-->\n<!--[if IE 8]>    <html class=\"no-"
+ ],
+ "plan": "paid (real-time SIP)",
+ "last_trade": {
+  "SPXU": {
+   "price": 42.63,
+   "time_et": "2026-12-10T15:42:48-05:00",
+   "feed": "sip"
+  },
+  "UPRO": {
+   "price": 110.69,
+   "time_et": "2026-12-10T15:42:55-05:00",
+   "feed": "sip"
+  },
+  "SPY": {
+   "price": 705.87,
+   "time_et": "2026-12-10T15:43:00-05:00",
+   "feed": "sip"
+  },
+  "DBMF": {
+   "price": 31.71,
+   "time_et": "2026-12-10T15:42:30-05:00",
+   "feed": "sip"
+  },
+  "TLT": {
+   "price": 81.46,
+   "time_et": "2026-12-10T15:43:00-05:00",
+   "feed": "sip"
+  },
+  "TMF": {
+   "price": 29.66,
+   "time_et": "2026-12-10T15:42:47-05:00",
+   "feed": "sip"
+  }
+ },
+ "spy_so_far_sip": {
+  "volume": 49546032,
+  "through_et": "15:43",
+  "open": 717.96,
+  "high": 725.58,
+  "low": 704.205,
+  "last": 705.92,
+  "minute_bars": 373
+ },
+ "prev_close_sip": {
+  "TMF": {
+   "date": "2026-12-09",
+   "close": 29.23,
+   "volume": 5155060
+  },
+  "UPRO": {
+   "date": "2026-12-09",
+   "close": 119.99,
+   "volume": 3139216
+  },
+  "DBMF": {
+   "date": "2026-12-09",
+   "close": 31.49,
+   "volume": 1804634
+  },
+  "SPXU": {
+   "date": "2026-12-09",
+   "close": 39.53,
+   "volume": 9380054
+  },
+  "SPY": {
+   "date": "2026-12-09",
+   "close": 724.75,
+   "volume": 46582456
+  },
+  "TLT": {
+   "date": "2026-12-09",
+   "close": 81.07,
+   "volume": 36781252
+  }
+ },
+ "vix": {
+  "value": 26.1,
+  "time": "2026-12-10T15:28:16-05:00",
+  "source": "Yahoo"
+ },
+ "spy_change_pct_live": -2.605
+}
